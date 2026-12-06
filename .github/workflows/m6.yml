@@ -1,32 +1,67 @@
-name: M6 rubric
+# INF 345 Week 12 - run the official M6 checks on every pull request.
+name: M6
+
 on:
   pull_request:
-    branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   m6:
-    runs-on: ubuntu-latest
+    name: M6 checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
         with:
-          python-version: '3.12'
-      - uses: hashicorp/setup-terraform@v3
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
         with:
-          terraform_version: '1.16.4'
-          terraform_wrapper: false
-      - name: Get official markers
+          python-version: "3.14"
+
+      - name: Install marker dependency
+        run: python -m pip install --quiet pyyaml==6.0.3
+
+      - name: Get the markers
         run: |
-          mkdir -p "$RUNNER_TEMP/m6" "$RUNNER_TEMP/m5"
-          curl -fsSL https://raw.githubusercontent.com/inf345/inf345-week12-lab/main/mark_m6.py -o "$RUNNER_TEMP/m6/mark_m6.py"
-          curl -fsSL https://raw.githubusercontent.com/inf345/inf345-week11-lab/main/check_iac.py -o "$RUNNER_TEMP/m5/check_iac.py"
-          curl -fsSL https://raw.githubusercontent.com/inf345/inf345-week12-lab/main/promtool -o "$RUNNER_TEMP/m6/promtool"
-          chmod +x "$RUNNER_TEMP/m6/promtool"
-      - name: Build commit image
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mark_m6.py" \
+            https://raw.githubusercontent.com/inf345/inf345-week12-lab/main/mark_m6.py
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/check_iac.py" \
+            https://raw.githubusercontent.com/inf345/inf345-week11-lab/main/check_iac.py
+
+      - name: Install Prometheus and promtool 3.13.3 - checksum checked
+        env:
+          PROM_VERSION: "3.13.3"
+          PROM_SHA256: b349c732d8a853e657d0e7ae1bbad4d11b586615fb65fdc59d896b9f869c001e
+        run: |
+          cd "$RUNNER_TEMP"
+          dir="prometheus-${PROM_VERSION}.linux-amd64"
+          curl -fsSLO "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/${dir}.tar.gz"
+          echo "${PROM_SHA256}  ${dir}.tar.gz" | sha256sum -c -
+          tar -xzf "${dir}.tar.gz" "${dir}/prometheus" "${dir}/promtool"
+          sudo install -m 0755 "${dir}/prometheus" "${dir}/promtool" /usr/local/bin/
+
+      - name: Build this commit's image
         run: docker build --tag m6-local:pr .
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: "1.16.4"
+          terraform_wrapper: false
+
       - name: Mark M6
         run: |
-          python "$RUNNER_TEMP/m6/mark_m6.py" --path . --live --image m6-local:pr \
-            --tool terraform --check-iac "$RUNNER_TEMP/m5/check_iac.py" \
-            --promtool "$RUNNER_TEMP/m6/promtool" --prometheus monitoring/prometheus.yml
+          python "$RUNNER_TEMP/mark_m6.py" --path . --live --image m6-local:pr \
+            --tool terraform --check-iac "$RUNNER_TEMP/check_iac.py"
