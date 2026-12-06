@@ -1,0 +1,32 @@
+name: M6 rubric
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  m6:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.16.4'
+          terraform_wrapper: false
+      - name: Get official markers
+        run: |
+          mkdir -p "$RUNNER_TEMP/m6" "$RUNNER_TEMP/m5"
+          curl -fsSL https://raw.githubusercontent.com/inf345/inf345-week12-lab/main/mark_m6.py -o "$RUNNER_TEMP/m6/mark_m6.py"
+          curl -fsSL https://raw.githubusercontent.com/inf345/inf345-week11-lab/main/check_iac.py -o "$RUNNER_TEMP/m5/check_iac.py"
+          curl -fsSL https://raw.githubusercontent.com/inf345/inf345-week12-lab/main/promtool -o "$RUNNER_TEMP/m6/promtool"
+          chmod +x "$RUNNER_TEMP/m6/promtool"
+      - name: Build commit image
+        run: docker build --tag m6-local:pr .
+      - name: Mark M6
+        run: |
+          python "$RUNNER_TEMP/m6/mark_m6.py" --path . --live --image m6-local:pr \
+            --tool terraform --check-iac "$RUNNER_TEMP/m5/check_iac.py" \
+            --promtool "$RUNNER_TEMP/m6/promtool" --prometheus monitoring/prometheus.yml

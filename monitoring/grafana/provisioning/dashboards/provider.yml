@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: Notes API
+    orgId: 1
+    folder: Notes API
+    type: file
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards
