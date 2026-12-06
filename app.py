@@ -3,6 +3,8 @@ import json
 import os
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
+from metrics_setup import instrument
+
 notes = {}
 NOTES_LIMIT = int(os.environ.get('NOTES_LIMIT', 100))
 
@@ -59,6 +61,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         pass
+
+
+instrument(Handler)
 
 
 if __name__ == '__main__':
