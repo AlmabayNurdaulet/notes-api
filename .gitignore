@@ -2,3 +2,11 @@ __pycache__/
 *.pyc
 .env
 *.log
+
+# Terraform state and cache
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+*.tfplan
+crash.log
