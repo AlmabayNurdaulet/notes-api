@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
+import time
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 from metrics_setup import instrument
@@ -9,7 +11,31 @@ notes = {}
 NOTES_LIMIT = int(os.environ.get('NOTES_LIMIT', 100))
 
 
+def _route_label(path):
+    path = path.split('?', 1)[0]
+    if path in ('/', '/healthz', '/metrics', '/notes'):
+        return path
+    if path.startswith('/notes/'):
+        return '/notes/<id>'
+    return 'unmatched'
+
+
 class Handler(BaseHTTPRequestHandler):
+    def handle_one_request(self):
+        self._metrics_started = time.perf_counter()
+        super().handle_one_request()
+
+    def send_response(self, code, message=None):
+        super().send_response(code, message)
+        if getattr(self, 'path', None) != '/metrics':
+            route = _route_label(getattr(self, 'path', ''))
+            instrument.observe(
+                getattr(self, 'command', 'UNKNOWN'),
+                route,
+                code,
+                time.perf_counter() - getattr(self, '_metrics_started', time.perf_counter()),
+            )
+
     def _send_json(self, code, data):
         self.send_response(code)
         self.send_header('Content-Type', 'application/json')
@@ -17,6 +43,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(data).encode())
 
     def do_GET(self):
+        if self.path == '/metrics':
+            body = instrument.registry()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         if self.path == '/healthz':
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain')
@@ -61,9 +96,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         pass
-
-
-instrument(Handler)
 
 
 if __name__ == '__main__':
